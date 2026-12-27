@@ -24,7 +24,7 @@ W3C extended logging is the log file format is used by Microsoft IIS.
 == License
 
 ....
-Copyright (C) 2021-2024, Joachim Metz <joachim.metz@gmail.com>.
+Copyright (C) 2021-2026, Joachim Metz <joachim.metz@gmail.com>.
 Permission is granted to copy, distribute and/or modify this document under the
 terms of the GNU Free Documentation License, Version 1.3 or any later version
 published by the Free Software Foundation; with no Invariant Sections, no
@@ -40,20 +40,31 @@ in the section entitled "GNU Free Documentation License".
 | Version | Author | Date | Comments
 | 0.0.1 | J.B. Metz | April 2021 | Initial version.
 | 0.0.2 | J.B. Metz | October 2024 | Additional information about username and IP values.
+| 0.0.3 | J.B. Metz | December 2026 | Additional information about encoding, log line structure, mid-file directives, and field characters.
 |===
 
 :numbered:
 == Overview
 
 According to `[MICROSOFT18]` the W3C extended log file format is a customizable
-ASCII text-based format. A log file consists of:
+ASCII text-based format. In practice IIS encodes log files using the system
+ANSI code page (such as Windows-1252) unless UTF-8 logging is enabled, and
+request fields can contain non-ASCII UTF-8 or single-byte ANSI characters.
 
-* Metadata
+A log file consists of:
+
+* Metadata (directive) lines, which always begin with `#` at column 0
   * Software
   * Format version
   * Log creation date and time
   * Field definitions
-* Log lines
+* Log lines, whose fields are separated by a single space (`0x20`)
+
+Metadata blocks, including `#Date` and `#Fields`, can repeat mid-file (for
+example after a service restart or configuration change) or appear more than
+once in a header block. The most recent `#Fields` directive applies to
+subsequent log lines. A `#` appearing after column 0 is part of a field value,
+not a metadata or comment line.
 
 === Example
 
@@ -75,6 +86,7 @@ The `#Software` metadata identifies the software which generated the log file.
 #Software: Microsoft HTTP Server API 2.0
 #Software: Microsoft Internet Information Services 6.0
 #Software: Microsoft Internet Information Services 7.0
+#Software: Microsoft Internet Information Services 10.0
 ....
 
 === Format version
@@ -124,7 +136,7 @@ Field definition use the following prefixes:
 | cs(Cookie) | HTTP_LOG_FIELD_COOKIE | Content of a sent or received cookie
 | cs-host | HTTP_LOG_FIELD_HOST | HTTP host header name
 | cs-method | HTTP_LOG_FIELD_METHOD | HTTP request method, such as GET or POST. Note that the underscore (_) character has been observed to be used.
-| cs(Referrer) | HTTP_LOG_FIELD_REFERRER | Site that referred to the requested site
+| cs(Referer) | HTTP_LOG_FIELD_REFERRER | Site that referred to the requested site (also seen as `cs(Referrer)`)
 | cs-uri-query | HTTP_LOG_FIELD_URI_QUERY | URI query that was requested
 | cs-uri-stem | HTTP_LOG_FIELD_URI_STEM | File requested, such as index.php or Default.htm
 | cs(User-Agent) | HTTP_LOG_FIELD_USER_AGENT | User agent that was used
@@ -144,26 +156,35 @@ Field definition use the following prefixes:
 | time-taken | HTTP_LOG_FIELD_TIME_TAKEN | Time taken, in milliseconds, to process the request
 |===
 
-===== URI fields definitions
+===== URI and HTTP header field definitions
 
-The following characters have been observed to be used URI fields besides URL
-encoded characters (percent-encoding).
+IIS does not restrict URI or HTTP header fields (`cs-uri-stem`, `cs-uri-query`,
+`cs(User-Agent)`, `cs(Referer)`, `cs(Cookie)`) to RFC 1738 / RFC 3986 safe URI
+characters. Literal spaces within field values are replaced with `+`, empty or
+missing values are written as `-`, and fields are separated by a single space
+(`0x20`).
 
-* {
-* }
-* |
-* \
-* ^
-* ~
-* [
-* ]
-* `
-* '
-* "
-* <
-* >
-* @
-* $
+Besides URL percent-encoding, arbitrary non-whitespace printable ASCII
+characters—as well as non-ASCII UTF-8 or ANSI bytes depending on the configured
+log encoding—can appear in these fields. Examples observed in URI and header
+fields include:
+
+* `!` (for example HTML comment payloads such as `<!--` in `cs-uri-query`)
+* `*` (for example SQL comments `/**/` or template expressions `{7*7}` in `cs-uri-query`)
+* `#` (for example `sqlmap/1.8.3#stable` in `cs(User-Agent)`)
+* `{`, `}`, `|`, `\`, `^`, `~`, `[`, `]`, `` ` ``, `'`, `"`, `<`, `>`, `@`, `$`
+* Non-ASCII UTF-8 sequences (such as `/über-uns.aspx`) or single-byte ANSI characters (such as `0xfc` in Windows-1252)
+
+Because any non-whitespace character can appear in client-controlled fields,
+parsers should split or tokenize string, URI, and header fields on whitespace
+rather than relying on a character whitelist.
+
+===== Date and time field definitions
+
+`date` (`YYYY-MM-DD`) and `time` (`HH:MM:SS`) are recorded in UTC. A `#Fields`
+directive can include `time` without `date`, in which case the date is derived
+from the preceding `#Date` directive (if present). If neither `date` nor `#Date`
+is present, only a time-of-day value is available.
 
 ===== Username field definitions
 
