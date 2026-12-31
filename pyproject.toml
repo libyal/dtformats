@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dtformats"
-version = "20261213"
+version = "20261231"
 description = "Data formats (dtformats)"
 maintainers = [
     { name = "Joachim Metz", email = "joachim.metz@gmail.com" },
